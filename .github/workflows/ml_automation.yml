@@ -4,7 +4,7 @@ on:
   schedule:
     # Runs automatically at 20:00 UTC on Tuesdays and Fridays
     - cron: '0 20 * * 2,5'
-  workflow_dispatch: # This adds a manual "Run" button in GitHub so you can test it anytime!
+  workflow_dispatch: # Allows you to trigger it manually from GitHub
 
 jobs:
   run-ai-grader:
@@ -24,6 +24,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           
+      - name: Execute Data Ingestion Pipeline
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+        run: python data_pipeline.py
+        
       - name: Execute ML Grader
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

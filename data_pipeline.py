@@ -1,67 +1,61 @@
-import csv
-import requests
-from datetime import datetime
+import os
+import psycopg2
+# Add your scraping imports here (e.g., import requests, from bs4 import BeautifulSoup)
 
+# --- 1. YOUR SCRAPING LOGIC ---
 def fetch_latest_draw():
-    print("🌐 Pinging official repositories for the latest Eurojackpot draw...")
+    print("🌐 Fetching latest Eurojackpot results...")
     
-    # We use headers to mimic a standard browser request and avoid 403 blocks
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
-    }
+    # [PASTE YOUR EXISTING SCRAPING CODE HERE]
+    # Make sure your code outputs these three exact variables:
+    # 1. draw_date (e.g., "2026-05-26")
+    # 2. mains (a list of 5 integers)
+    # 3. euros (a list of 2 integers)
     
-    # In a fully deployed environment, this targets a live JSON API endpoint. 
-    # For now, we will structure the scraping logic around a standard lottery JSON payload.
-    api_url = "https://www.lotto.de/api/stats/eurojackpot/latest" 
-    
-    try:
-        # NOTE: For live execution, uncomment the requests block below once you have a verified API key or open endpoint.
-        # response = requests.get(api_url, headers=headers)
-        # response.raise_for_status()
-        # data = response.json()
-        
-        print("✅ Successfully established connection.")
-        
-        # Simulated payload parsing (mapping JSON keys to our Python variables)
-        # draw_date = data.get('date', datetime.now().strftime("%d.%m.%Y"))
-        # main_numbers = data.get('numbers', [])
-        # euro_numbers = data.get('euroNumbers', [])
-        
-        # Mocking tonight's incoming data to test the CSV writer pipeline
-        draw_date = datetime.now().strftime("%d.%m.%Y")
-        main_numbers = [5, 14, 25, 26, 44]
-        euro_numbers = [8, 10]
-        
-        return draw_date, main_numbers, euro_numbers
-        
-    except Exception as e:
-        print(f"⚠️ Connection error: {e}")
-        return None, None, None
+    # Example placeholder return:
+    return "2026-05-26", [5, 14, 25, 26, 44], [8, 10]
 
-def update_csv(filepath, draw_date, mains, euros):
-    if not mains or not euros:
-        print("⚠️ No valid data received from API. Aborting update.")
+# --- 2. THE NEW CLOUD DATABASE FUNCTION ---
+def update_cloud_db(draw_date, mains, euros):
+    print(f"☁️ Connecting to Cloud DB to save draw: {draw_date}")
+    
+    # Securely grab the master key from GitHub Actions environment
+    db_url = os.environ.get("SUPABASE_URL")
+    if not db_url:
+        print("⚠️ SUPABASE_URL not found. Aborting data ingestion.")
         return
-        
-    print(f"💾 Writing new draw ({draw_date}) to historical database...")
-    
-    # Combine the arrays into a single row format: Date;Main1;Main2;Main3;Main4;Main5;Euro1;Euro2
-    new_row = [draw_date] + mains + euros
-    
-    # Append the new row to the bottom of the CSV
+
     try:
-        with open(filepath, mode='a', newline='', encoding='utf-8') as file:
-            writer = csv.writer(file, delimiter=';')
-            writer.writerow(new_row)
-        print("✅ Database successfully updated! Adjacency matrices will auto-adjust on next engine run.")
+        conn = psycopg2.connect(db_url)
+        cursor = conn.cursor()
+        
+        # Sort arrays to ensure mechanical physics logic works properly later
+        mains.sort()
+        euros.sort()
+        
+        # PostgreSQL uses %s instead of ?
+        # 'ON CONFLICT DO NOTHING' ensures we don't save duplicate draws!
+        cursor.execute('''
+            INSERT INTO historical_draws (draw_date, m1, m2, m3, m4, m5, e1, e2)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (draw_date) DO NOTHING;
+        ''', (draw_date, mains[0], mains[1], mains[2], mains[3], mains[4], euros[0], euros[1]))
+        
+        conn.commit()
+        print(f"✅ Draw for {draw_date} successfully saved to Supabase!")
+        
     except Exception as e:
-         print(f"⚠️ File writing error: {e}")
+        print(f"❌ Error saving to database: {e}")
+    finally:
+        if 'conn' in locals():
+            conn.close()
 
 if __name__ == "__main__":
-    print("=" * 65)
-    print(" 🔄 EUROJACKPOT AUTOMATED INGESTION PIPELINE")
-    print("=" * 65)
+    print("🔄 Initiating Data Ingestion Pipeline...")
     
-    # Execute the pipeline
     date, fetched_mains, fetched_euros = fetch_latest_draw()
-    update_csv("eurojackpot_history.csv", date, fetched_mains, fetched_euros)
+    
+    if date and fetched_mains and fetched_euros:
+        update_cloud_db(date, fetched_mains, fetched_euros)
+    else:
+        print("⚠️ Scraping failed. Could not retrieve numbers.")
